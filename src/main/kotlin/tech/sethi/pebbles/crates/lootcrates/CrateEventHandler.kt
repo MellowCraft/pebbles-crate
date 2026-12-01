@@ -155,13 +155,19 @@ class CrateEventHandler(
      */
     private fun runPrizeCommands(prize: Prize) {
         val server = player.server
-        val source = server.commandSource.withWorld(player.serverWorld).withPosition(player.pos)
-            .withRotation(player.rotationClient).withEntity(player)
+        val source = server.commandSource
+            .withLevel(4)
+            .withWorld(player.serverWorld)
+            .withPosition(player.pos)
+            .withRotation(player.rotationClient)
+            .withEntity(player)
+            .withSilent()
 
         for (command in prize.commands) {
-            val cmd = command.replace("{player_name}", player.name.string)
+            val cmd = command.replace("{player_name}", player.gameProfile.name)
             try {
-                server.commandManager.dispatcher.execute(server.commandManager.dispatcher.parse(cmd, source))
+//                logger.info("[Pebbles-Crates] Executing reward command: '$cmd'")
+                server.commandManager.executeWithPrefix(source, cmd)
             } catch (e: Exception) {
                 logger.warn("[Pebbles-Crates] Reward command '$cmd' of crate '$crateName' failed: ${e.message}")
                 Messages.send(player, "crate.command-failed", "command" to command)

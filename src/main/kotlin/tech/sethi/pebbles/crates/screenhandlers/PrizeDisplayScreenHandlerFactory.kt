@@ -28,6 +28,8 @@ import tech.sethi.pebbles.crates.util.ParseableMessage
 import tech.sethi.pebbles.crates.util.ParseableName
 import tech.sethi.pebbles.crates.util.WorldBlockPos
 import tech.sethi.pebbles.crates.util.setLore
+import kotlin.math.ceil
+import kotlin.math.min
 
 /**
  * The prize list a player sees when they click a crate they cannot (or need not) open with an item.
@@ -53,11 +55,11 @@ class PrizeDisplayScreenHandlerFactory(
         val openable = crateWorld != null && cratePos != null && KeyManager.isVirtual(crateConfig)
 
         val handler = object : GenericContainerScreenHandler(
-            ScreenHandlerType.GENERIC_9X6,
+            getMinimumSizeFor(crateConfig.prize.size),
             syncId,
             inv,
             CrateInventory(crateItems, currentPage, crateConfig, openable, player),
-            6
+            ceil(crateConfig.prize.size / 9.0).toInt().coerceAtMost(6)
         ) {
             override fun onSlotClick(
                 slotNumber: Int, button: Int, action: SlotActionType, playerEntity: PlayerEntity
@@ -89,6 +91,21 @@ class PrizeDisplayScreenHandlerFactory(
     override fun getDisplayName(): Text {
         return title
     }
+}
+
+fun getMinimumSizeFor(size: Int): ScreenHandlerType<*> {
+    return if (size <= 9)
+        ScreenHandlerType.GENERIC_9X1
+    else if (size <= 18)
+        ScreenHandlerType.GENERIC_9X2
+    else if (size <= 27)
+        ScreenHandlerType.GENERIC_9X3
+    else if (size <= 36)
+        ScreenHandlerType.GENERIC_9X4
+    else if (size <= 45)
+        ScreenHandlerType.GENERIC_9X5
+    else
+        ScreenHandlerType.GENERIC_9X6
 }
 
 

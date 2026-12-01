@@ -4,10 +4,13 @@ import net.fabricmc.api.ModInitializer
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
+import net.fabricmc.fabric.api.event.player.AttackBlockCallback
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents
 import net.fabricmc.fabric.api.event.player.UseBlockCallback
+import net.fabricmc.fabric.api.event.player.UseItemCallback
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents
 import net.minecraft.component.DataComponentTypes
+import net.minecraft.item.ItemStack
 import net.minecraft.item.Items
 import net.minecraft.nbt.NbtElement
 import net.minecraft.nbt.NbtOps
@@ -17,6 +20,8 @@ import net.minecraft.server.network.ServerPlayerEntity
 import net.minecraft.server.world.ServerWorld
 import net.minecraft.util.ActionResult
 import net.minecraft.util.Hand
+import net.minecraft.util.TypedActionResult
+import net.minecraft.util.hit.BlockHitResult
 import net.minecraft.world.World
 import org.slf4j.LoggerFactory
 import tech.sethi.pebbles.crates.commands.CommandCooldowns
@@ -25,6 +30,7 @@ import tech.sethi.pebbles.crates.commands.KeyCommand
 import tech.sethi.pebbles.crates.config.GlobalConfigManager
 import tech.sethi.pebbles.crates.config.Messages
 import tech.sethi.pebbles.crates.keys.KeyManager
+import tech.sethi.pebbles.crates.keys.KeyProvider
 import tech.sethi.pebbles.crates.keys.PhysicalKeyProvider
 import tech.sethi.pebbles.crates.lootcrates.BlacklistConfigManager
 import tech.sethi.pebbles.crates.lootcrates.CrateConfigManager
@@ -91,8 +97,31 @@ object PebblesCrate : ModInitializer {
             KeyManager.onPlayerQuit(handler.player)
         }
 
+        UseItemCallback.EVENT.register { player, world, hand ->
+            if (world.isClient) return@register TypedActionResult.pass(ItemStack.EMPTY)
+            player as ServerPlayerEntity
+
+            val stack = player.getStackInHand(hand)
+
+            if (PhysicalKeyProvider.isKey(stack)) {
+                player.inventory.markDirty()
+                player.playerScreenHandler.sendContentUpdates()
+                return@register TypedActionResult.fail(stack)
+            }
+
+            TypedActionResult.pass(ItemStack.EMPTY)
+        }
+
         UseBlockCallback.EVENT.register(UseBlockCallback { player, world, hand, hitResult ->
-            if (world.isClient || hand != Hand.MAIN_HAND) {
+            if (world.isClient) {
+
+                return@UseBlockCallback ActionResult.PASS
+            }
+            if (hand != Hand.MAIN_HAND) {
+                // always fail if it was a key
+                if (PhysicalKeyProvider.isKey(player.getStackInHand(hand))) {
+                    return@UseBlockCallback ActionResult.FAIL
+                }
                 return@UseBlockCallback ActionResult.PASS
             }
 
@@ -113,7 +142,7 @@ object PebblesCrate : ModInitializer {
                     // opens that. A physical crate keeps the click-with-key-in-hand behaviour.
                     if (!KeyManager.isVirtual(crateConfig) && PhysicalKeyProvider.hasKey(serverPlayer, crateConfig)) {
                         CrateOpener.open(serverPlayer, world, worldBlockPos, crateConfig, PhysicalKeyProvider)
-                        return@UseBlockCallback ActionResult.SUCCESS
+                        return@UseBlockCallback ActionResult.FAIL
                     }
 
                     // Keys minted before the crate went virtual are dead weight until they are converted.
@@ -121,12 +150,13 @@ object PebblesCrate : ModInitializer {
                         Messages.send(serverPlayer, "crate.convert-hint", "player_name" to serverPlayer.name.string)
                     }
 
-                    player.openHandledScreen(
-                        PrizeDisplayScreenHandlerFactory(
-                            ParseableName(displayName).returnMessageAsStyledText(), crateConfig, world, worldBlockPos
-                        )
+                    Messages.send(
+                        serverPlayer,
+                        "key.need-physical",
+                        "key_name" to crateConfig.crateKey.name,
+                        "crate_name" to displayName
                     )
-                    return@UseBlockCallback ActionResult.SUCCESS
+                    return@UseBlockCallback ActionResult.FAIL
                 }
             } else {
                 // Assign a new crate if the player is holding a named paper
@@ -158,22 +188,59 @@ object PebblesCrate : ModInitializer {
                 }
             }
 
+            // always fail block use if it was a key.
+            if (PhysicalKeyProvider.isKey(player.getStackInHand(hand))) {
+                player.inventory.markDirty()
+                player.playerScreenHandler.sendContentUpdates()
+                return@UseBlockCallback ActionResult.FAIL
+            }
+
             ActionResult.PASS
         })
 
 
-        // A registered crate is admin property: a survival player mining it would otherwise silently
-        // unregister it, and the block would come back as an ordinary chest on the next placement.
-        PlayerBlockBreakEvents.BEFORE.register(PlayerBlockBreakEvents.Before { world, player, pos, _, _ ->
-            if (world.isClient) return@Before true
+        // A registered crate is admin property. Trying to break it as a survival player will open a preview.
+        // Only admins in creative can break it
+        PlayerBlockBreakEvents.BEFORE.register { world, player, pos, _, _ ->
+            if (world.isClient) return@register true
 
             val worldBlockPos = WorldBlockPos(getWorldId(world), pos)
-            if (CrateDataManager.getCrateName(worldBlockPos) == null) return@Before true
-            if (PermissionUtil.isAdmin(player)) return@Before true
 
-            Messages.send(player, "crate.no-permission-break")
-            false
-        })
+            if (CrateDataManager.getCrateName(worldBlockPos) == null) {
+                return@register true
+            }
+
+            return@register PermissionUtil.isAdmin(player) && player.isCreative
+        }
+
+        AttackBlockCallback.EVENT.register { player, world, _, pos, _ ->
+            if (world.isClient) return@register ActionResult.PASS
+
+            val worldBlockPos = WorldBlockPos(getWorldId(world), pos)
+            val crateName = CrateDataManager.getCrateName(worldBlockPos)
+                ?: return@register ActionResult.PASS
+
+            // Admins in creative can break crates normally.
+            if (PermissionUtil.isAdmin(player) && player.isCreative) {
+                return@register ActionResult.PASS
+            }
+
+            val crateConfig = CrateConfigManager.getCrateConfig(crateName)
+                ?: return@register ActionResult.FAIL
+
+            val displayName = crateConfig.screenName ?: crateConfig.crateName
+
+            player.openHandledScreen(
+                PrizeDisplayScreenHandlerFactory(
+                    ParseableName(displayName).returnMessageAsStyledText(),
+                    crateConfig,
+                    world,
+                    worldBlockPos
+                )
+            )
+
+            ActionResult.FAIL
+        }
 
         PlayerBlockBreakEvents.AFTER.register(PlayerBlockBreakEvents.After { world, player, pos, _, _ ->
             if (world.isClient) return@After

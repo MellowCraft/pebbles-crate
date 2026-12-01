@@ -1,0 +1,9 @@
+{
+  "type": "flan:block_left_click",
+  "values": [
+    {
+      "entry": "minecraft:barrier",
+      "permission": "flan:interact_block"
+    }
+  ]
+}

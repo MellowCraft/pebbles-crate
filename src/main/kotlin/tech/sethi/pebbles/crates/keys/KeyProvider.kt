@@ -23,15 +23,30 @@ interface KeyProvider {
     fun missingKeyMessage(player: ServerPlayerEntity, crate: CrateConfig): Text
 }
 
-/** The behaviour crates have always had: the right item, named for this crate, in the main hand. */
+/** The behaviour crates have always had: the right item, named for this crate, in any inventory slot besides armor. */
 object PhysicalKeyProvider : KeyProvider {
-    override fun hasKey(player: ServerPlayerEntity, crate: CrateConfig): Boolean = matches(player.mainHandStack, crate)
+    override fun hasKey(player: ServerPlayerEntity, crate: CrateConfig): Boolean = matches(player.offHandStack, crate) || player.inventory.main.any { matches(it, crate) }
 
     override fun consumeKey(player: ServerPlayerEntity, crate: CrateConfig): Boolean {
-        val held = player.mainHandStack
-        if (!matches(held, crate)) return false
-        held.decrement(1)
-        return true
+        val mainhand = player.mainHandStack
+        if (matches(mainhand, crate)) {
+            mainhand.decrement(1)
+            return true
+        }
+        val offhand = player.offHandStack
+        if (matches(offhand, crate)) {
+            offhand.decrement(1)
+            return true
+        }
+
+        for (stack in player.inventory.main) {
+            if(matches(stack, crate)) {
+                stack.decrement(1)
+                return true
+            }
+        }
+
+        return false
     }
 
     override fun missingKeyMessage(player: ServerPlayerEntity, crate: CrateConfig): Text =
@@ -50,6 +65,12 @@ object PhysicalKeyProvider : KeyProvider {
         val customData = stack.get(DataComponentTypes.CUSTOM_DATA)?.copyNbt() ?: return false
         return customData.getString("CrateName") == crate.crateName
     }
+
+    fun isKey(stack: ItemStack): Boolean {
+        val customData = stack.get(DataComponentTypes.CUSTOM_DATA)?.copyNbt() ?: return false
+        return customData.getString("CrateName") != null
+    }
+
 }
 
 /** Keys held in the player's wallet rather than their inventory. */

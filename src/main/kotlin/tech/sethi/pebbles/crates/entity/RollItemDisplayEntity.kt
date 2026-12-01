@@ -12,6 +12,7 @@ import net.minecraft.util.math.AffineTransformation
 import net.minecraft.util.math.BlockPos
 import net.minecraft.util.math.ChunkPos
 import net.minecraft.world.World
+import org.joml.Quaternionf
 import org.joml.Vector3f
 import tech.sethi.pebbles.crates.impl.ItemDisplayEntityImpl
 
@@ -55,7 +56,7 @@ class RollItemDisplayEntity(
     init {
         noClip = true
         isInvulnerable = true
-        setPosition(cratePos.x + 0.5, cratePos.y + 1.25, cratePos.z + 0.5)
+        setPosition(cratePos.x + 0.5, cratePos.y + 1.75, cratePos.z + 0.5)
         faceViewer()
     }
 
@@ -64,7 +65,7 @@ class RollItemDisplayEntity(
         val serverWorld = world as? ServerWorld ?: return false
         if (!serverWorld.spawnEntity(this)) return false
 
-        display.`pebbles_crates$publicSetTransformationMode`(ModelTransformationMode.HEAD)
+        display.`pebbles_crates$publicSetTransformationMode`(ModelTransformationMode.FIXED)
         holdTicket(serverWorld, ticketPos)
         ticketHeld = true
         return true
@@ -78,7 +79,12 @@ class RollItemDisplayEntity(
     fun showFinalPrize(stack: ItemStack) {
         display.`pebbles_crates$publicSetStack`(stack)
         display.`pebbles_crates$publicSetTransformation`(
-            AffineTransformation(null, null, Vector3f(finalScale, finalScale, finalScale), null)
+            AffineTransformation(
+                Vector3f(0.0f, 0.0f, 0.0f),
+                Quaternionf(),
+                Vector3f(finalScale, finalScale, finalScale),
+                Quaternionf()
+            )
         )
     }
 

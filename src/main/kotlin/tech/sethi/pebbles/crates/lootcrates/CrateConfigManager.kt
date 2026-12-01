@@ -28,6 +28,8 @@ object CrateConfigManager {
     private val PLACEHOLDER = Regex("""\{[A-Za-z0-9_.]+}""")
     private val KNOWN_PLACEHOLDERS = setOf("{prize_name}", "{player_name}", "{crate_name}", "{chance}")
 
+    fun all(): List<CrateConfig> = crateConfigs.values.toList()
+
     fun createCratesFolder() {
         if (!configDirectory.exists()) {
             configDirectory.mkdirs()
