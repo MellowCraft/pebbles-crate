@@ -45,6 +45,10 @@ object PermissionUtil {
         return user.cachedData.permissionData.checkPermission(permission).asBoolean()
     }
 
+    /** A node a crate or reward names itself. Admins pass every one of them. */
+    fun has(player: PlayerEntity, permission: String): Boolean =
+        permission.isBlank() || isAdmin(player) || hasLuckPermsPermission(player, permission)
+
     fun isAdmin(player: PlayerEntity): Boolean =
         player.hasPermissionLevel(2) || hasLuckPermsPermission(player, ADMIN_PERMISSION)
 

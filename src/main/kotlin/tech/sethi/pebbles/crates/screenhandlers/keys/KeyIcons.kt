@@ -14,8 +14,7 @@ import net.minecraft.util.Formatting
 import net.minecraft.util.Identifier
 import tech.sethi.pebbles.crates.config.GlobalConfigManager
 import tech.sethi.pebbles.crates.config.Messages
-import tech.sethi.pebbles.crates.lootcrates.CrateConfig
-import tech.sethi.pebbles.crates.lootcrates.CrateConfigManager
+import tech.sethi.pebbles.crates.model.Store
 import tech.sethi.pebbles.crates.util.ParseableName
 import tech.sethi.pebbles.crates.util.setLore
 import java.util.UUID
@@ -37,38 +36,29 @@ object KeyIcons {
     private const val PLAYER_TAG = "PebblesKeyPlayer"
 
     /**
-     * The item a crate's key is made of, falling back to the configured default whenever the crate's
-     * own material does not resolve - which includes a wallet that outlived the crate it was filled
-     * for, since an unknown crate still has to be visible on the screen.
+     * A wallet entry as an icon. [keyId] is whatever the wallet holds - normally a key id, but a
+     * balance can outlive the key it was granted for and still has to be visible on the screen.
      */
-    fun keyMaterial(crateConfig: CrateConfig?): Item {
-        val configured = crateConfig?.let { Registries.ITEM.get(Identifier.tryParse(it.crateKey.material)) }
-        if (configured != null && configured != Items.AIR) return configured
+    fun keyIcon(keyId: String, amount: Int, lore: List<Text> = emptyList()): ItemStack {
+        val key = Store.keys[keyId]
 
-        val fallback = Registries.ITEM.get(Identifier.tryParse(GlobalConfigManager.crate.defaultKeyMaterial))
-        return if (fallback != Items.AIR) fallback else Items.TRIPWIRE_HOOK
-    }
-
-    fun keyIcon(crateName: String, amount: Int, lore: List<Text> = emptyList()): ItemStack {
-        val crateConfig = CrateConfigManager.getCrateConfig(crateName)
-
-        val stack = ItemStack(keyMaterial(crateConfig), amount.coerceIn(1, 64))
-        stack.set(
-            DataComponentTypes.CUSTOM_NAME,
-            ParseableName(crateConfig?.crateKey?.name ?: crateName).returnMessageAsStyledText()
-        )
+        val stack = key?.item?.toStack()?.copyWithCount(amount.coerceIn(1, 64))
+            ?: ItemStack(Items.TRIPWIRE_HOOK, amount.coerceIn(1, 64))
+        // Whatever the configured item carries, the icon must never be mistaken for a real key
+        stack.remove(DataComponentTypes.CUSTOM_DATA)
+        stack.set(DataComponentTypes.CUSTOM_NAME, ParseableName(key?.displayName ?: keyId).returnMessageAsStyledText())
 
         val fullLore = mutableListOf(
-            Messages.text("gui.keys.icon.crate", "crate_name" to crateName),
+            Messages.text("gui.keys.icon.crate", "crate_name" to keyId),
             Messages.text("gui.keys.icon.amount", "amount" to "$amount")
         )
-        if (crateConfig == null) {
+        if (key == null) {
             fullLore.add(Messages.text("gui.keys.icon.unknown-crate"))
         }
         fullLore.addAll(lore)
         setLore(stack, fullLore)
 
-        tag(stack, CRATE_TAG, crateName)
+        tag(stack, CRATE_TAG, keyId)
         return stack
     }
 

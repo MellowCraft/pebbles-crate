@@ -20,7 +20,8 @@ import tech.sethi.pebbles.crates.PebblesCrate
  */
 object NbtItemUtil {
     private val logger = LoggerFactory.getLogger("pebbles-crates")
-    private val NAMESPACED_KEY_PATTERN = Regex("^[a-z0-9_.-]+:[a-z0-9_/.-]+$")
+    // The optional "!" is how component changes spell a removed default component.
+    private val NAMESPACED_KEY_PATTERN = Regex("^!?[a-z0-9_.-]+:[a-z0-9_/.-]+$")
 
     /**
      * Applies a config `nbt` string to [itemStack] and returns the resulting stack. The legacy path

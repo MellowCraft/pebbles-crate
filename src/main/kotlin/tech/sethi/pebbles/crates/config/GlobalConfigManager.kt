@@ -56,13 +56,6 @@ object GlobalConfigManager {
     val particleRadiusSquared: Double
         get() = config.particles.radiusBlocks.let { it * it }
 
-    /**
-     * How long a crate may stay marked in-use before the stale-state sweep frees it: the whole roll
-     * it was actually given plus a wide margin, so neither retuning the animation nor a per-crate
-     * override can leave the sweep firing mid-roll.
-     */
-    fun maxAnimationMillis(style: ResolvedStyle): Long = style.rollTicks * 50 + 10_000L
-
     @Synchronized
     fun load(): GlobalConfig {
         cached?.let { return it }

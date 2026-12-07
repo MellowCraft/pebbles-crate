@@ -8,10 +8,7 @@ import net.minecraft.sound.SoundCategory
 import net.minecraft.util.math.BlockPos
 import tech.sethi.pebbles.crates.config.GlobalConfigManager
 import tech.sethi.pebbles.crates.config.ParticleStyle
-import tech.sethi.pebbles.crates.config.ResolvedStyle
-import tech.sethi.pebbles.crates.config.StyleResolver
-import tech.sethi.pebbles.crates.lootcrates.CrateConfigManager
-import tech.sethi.pebbles.crates.lootcrates.CrateDataManager
+import tech.sethi.pebbles.crates.model.Crate
 import tech.sethi.pebbles.crates.util.WorldBlockPos
 import kotlin.math.cos
 import kotlin.math.sin
@@ -67,18 +64,16 @@ object CrateParticles {
     /**
      * The idle particles for a crate on this tick, or null when it draws none - because its style is
      * "none", because the pattern only emits every so many ticks, or because the particle it names
-     * is not registered. The blacklist is a separate, harder switch and is checked before this.
+     * is not registered.
      */
-    fun idleParticlesFor(worldPos: WorldBlockPos): IdleParticles? {
-        val placement = CrateDataManager.getPlacement(worldPos) ?: return null
-        val crateStyle = CrateConfigManager.getCrateConfig(placement.name)?.style
-
-        val style = StyleResolver.particleStyle(placement.style, crateStyle)
+    fun idleParticlesFor(crate: Crate): IdleParticles? {
+        val style = ParticleStyle.of(crate.idleEffects.style) ?: ParticleStyle.DEFAULT
         if (style == ParticleStyle.NONE) return null
         if (stepX % style.periodTicks != 0) return null
 
-        val id = StyleResolver.particleId(style, placement.style, crateStyle) ?: return null
-        val effect = GlobalConfigManager.particleEffect(id) ?: return null
+        val effect = crate.idleEffects.particle?.let { GlobalConfigManager.particleEffect(it) }
+            ?: GlobalConfigManager.particleEffect(style.defaultParticle ?: GlobalConfigManager.particles.idle)
+            ?: return null
         return IdleParticles(style, effect)
     }
 
@@ -234,50 +229,6 @@ object CrateParticles {
     private fun send(player: ServerPlayerEntity, effect: ParticleEffect, x: Double, y: Double, z: Double) {
         player.networkHandler.sendPacket(
             ParticleS2CPacket(effect, false, x, y, z, 0.0f, 0.0f, 0.0f, 0.0f, 1)
-        )
-    }
-
-    /** The burst that marks a won prize: the crate's reward sounds for everyone nearby, particles for the opener. */
-    fun rewardParticles(player: ServerPlayerEntity, pos: BlockPos, style: ResolvedStyle) {
-        val world = player.world
-
-        val sounds = style.rewardSounds.mapNotNull { sound ->
-            GlobalConfigManager.soundEvent(sound.id)?.let { it to sound }
-        }
-
-        repeat(GlobalConfigManager.animation.rewardSoundRepeats) {
-            for ((event, sound) in sounds) {
-                world.playSound(
-                    null as ServerPlayerEntity?, pos, event, SoundCategory.BLOCKS, sound.volume, sound.pitch
-                )
-            }
-        }
-
-        burst(player, pos.x + 0.5, pos.y + 0.7, pos.z + 0.5, style.rewardParticleId, style.rewardParticleCount)
-    }
-
-    /**
-     * The same burst thrown at the admin's own feet, so a crate's reward particle can be judged from
-     * the settings screen. Capped, because it is going off at arm's length rather than across a plaza.
-     */
-    fun previewReward(admin: ServerPlayerEntity, style: ResolvedStyle) {
-        burst(
-            admin,
-            admin.x,
-            admin.y + 1.0,
-            admin.z,
-            style.rewardParticleId,
-            style.rewardParticleCount.coerceAtMost(PREVIEW_MAX_COUNT)
-        )
-    }
-
-    /** A cloud of [count] particles around one point, sent to the one player who should see it. */
-    private fun burst(player: ServerPlayerEntity, x: Double, y: Double, z: Double, id: String, count: Int) {
-        if (count <= 0) return
-        val effect = GlobalConfigManager.particleEffect(id) ?: return
-
-        player.networkHandler.sendPacket(
-            ParticleS2CPacket(effect, false, x, y, z, 0.0f, 0.0f, 0.0f, 0.1f, count)
         )
     }
 }

@@ -5,7 +5,8 @@ import net.minecraft.server.PlayerManager
 import net.minecraft.server.network.ServerPlayerEntity
 import org.slf4j.LoggerFactory
 import tech.sethi.pebbles.crates.config.GlobalConfigManager
-import tech.sethi.pebbles.crates.lootcrates.CrateConfig
+import tech.sethi.pebbles.crates.model.Key
+import tech.sethi.pebbles.crates.model.Store
 import tech.sethi.pebbles.crates.util.TickHandler
 import java.util.*
 
@@ -30,23 +31,25 @@ object KeyManager {
         get() = store != null
 
     /**
-     * Whether this crate spends virtual keys. A crate may opt back out with `"virtualKey": false`;
-     * a missing field inherits the global switch, which is what keeps old crate JSON valid.
+     * Whether this key lives in the wallet. A key marked virtual falls back to being an item while
+     * no store is running, so it can never become unspendable.
      */
-    fun isVirtual(crateConfig: CrateConfig): Boolean = store != null && (crateConfig.virtualKey ?: true)
+    fun isVirtual(key: Key): Boolean = store != null && key.virtual
 
     fun start(server: MinecraftServer) {
-        if (!featureEnabled || store != null) return
+        if (store != null) return
 
         val settings = GlobalConfigManager.virtualKeys
-        if (settings.storage.equals("mongodb", ignoreCase = true)) {
+        // The wallet always exists now (a key is made virtual in its own file); the database is
+        // still only used by servers that switched the feature on for it.
+        if (featureEnabled && settings.storage.equals("mongodb", ignoreCase = true)) {
             val mongo = MongoKeyStore(settings.mongo) { reason, error -> degradeToLocal(server, reason, error) }
             store = mongo
             // Wallets can only be fetched once the connection is up; nobody is online before then anyway.
             mongo.connect { TickHandler.schedule(0) { loadOnlinePlayers(server) } }
         } else {
             store = LocalJsonKeyStore()
-            logger.info("[Pebbles-Crates] Virtual keys enabled, using local json storage")
+            logger.info("[Pebbles-Crates] Key wallets use local json storage")
         }
         // Nobody can be online yet - the player manager does not even exist at this point. Wallets
         // arrive through the join event, or through loadOnlinePlayers when a store swaps in later.
@@ -117,16 +120,43 @@ object KeyManager {
      */
     fun isReady(uuid: UUID): Boolean = store?.isReady(uuid) ?: false
 
-    fun getBalances(uuid: UUID): Map<String, Int> = store?.getBalances(uuid) ?: emptyMap()
+    /**
+     * Wallets written before the migration are keyed by the old crate name. The first time a
+     * migrated key is asked about, whatever sits under its old names is moved to its id.
+     */
+    private fun adoptLegacy(uuid: UUID) {
+        val current = store ?: return
+        if (!current.isReady(uuid)) return
+        for (key in Store.keys.values) {
+            for (name in key.legacyNames.orEmpty()) {
+                if (name == key.identifier) continue
+                val held = current.getBalance(uuid, name)
+                if (held > 0 && current.add(uuid, name, -held)) current.add(uuid, key.identifier, held)
+            }
+        }
+    }
 
-    fun getBalance(uuid: UUID, crate: String): Int = store?.getBalance(uuid, crate) ?: 0
+    fun getBalances(uuid: UUID): Map<String, Int> {
+        adoptLegacy(uuid)
+        return store?.getBalances(uuid) ?: emptyMap()
+    }
 
-    fun add(uuid: UUID, crate: String, amount: Int): Boolean = store?.add(uuid, crate, amount) ?: false
+    fun getBalance(uuid: UUID, key: String): Int {
+        adoptLegacy(uuid)
+        return store?.getBalance(uuid, key) ?: 0
+    }
 
-    fun consume(uuid: UUID, crate: String, amount: Int = 1): Boolean = store?.consume(uuid, crate, amount) ?: false
+    fun add(uuid: UUID, key: String, amount: Int): Boolean = store?.add(uuid, key, amount) ?: false
 
-    fun transfer(from: UUID, to: UUID, crate: String, amount: Int): Boolean =
-        store?.transfer(from, to, crate, amount) ?: false
+    fun consume(uuid: UUID, key: String, amount: Int = 1): Boolean {
+        adoptLegacy(uuid)
+        return store?.consume(uuid, key, amount) ?: false
+    }
+
+    fun transfer(from: UUID, to: UUID, key: String, amount: Int): Boolean {
+        adoptLegacy(from)
+        return store?.transfer(from, to, key, amount) ?: false
+    }
 
     fun flush() {
         store?.flush()

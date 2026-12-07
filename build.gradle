@@ -15,6 +15,8 @@ group = project.maven_group
 
 repositories {
     mavenCentral()
+    // Patbox's Placeholder API and Common Economy API, both optional at runtime
+    maven { url 'https://maven.nucleoid.xyz' }
 }
 
 loom {
@@ -58,6 +60,12 @@ dependencies {
     include 'net.kyori:adventure-text-serializer-gson:4.17.0'
 
     compileOnly 'net.luckperms:api:5.4'
+    // Only compiled against: each is used solely when the server has that mod installed.
+    modCompileOnly 'eu.pb4:placeholder-api:2.4.2+1.21'
+    modCompileOnly 'eu.pb4:common-economy-api:1.1.1'
+
+    // Runs the tests under Fabric's classloader: named Minecraft only links with its access fixes.
+    testImplementation "net.fabricmc:fabric-loader-junit:${project.loader_version}"
 
     // Sync driver only: every call already runs on the mod's own IO thread, so the reactive stack
     // would just add weight. slf4j comes from Minecraft, it must not be duplicated into the jar.
@@ -86,6 +94,58 @@ tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).all {
 
 java {
     withSourcesJar()
+}
+
+/**
+ * The editor's text is translated by its English wording (see EditorLang), so the mod has to know
+ * every line there is: this collects the first argument of each `t("...")` call in the gui sources
+ * into a resource the mod reads to write a complete editor.json. A template therefore has to be one
+ * plain string literal - no `$` interpolation, no concatenation.
+ */
+def editorLangDir = layout.buildDirectory.dir('generated/editorLang')
+
+tasks.register('generateEditorLang') {
+    def sources = fileTree('src/main/kotlin/tech/sethi/pebbles/crates/gui') { include '*.kt' }
+    def output = editorLangDir.map { it.file('pebbles-crates-editor-lang.json') }
+    inputs.files(sources).withPropertyName('sources').withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.file(output).withPropertyName('output')
+
+    doLast {
+        def templates = new TreeSet<String>()
+        sources.files.each { source ->
+            def matcher = source.getText('UTF-8') =~ /\bt\(\s*"((?:[^"\\]|\\.)*)"/
+            while (matcher.find()) {
+                // Kotlin's escapes, so the template is the text the mod sees at runtime
+                templates << matcher.group(1).replaceAll(/\\(u[0-9a-fA-F]{4}|.)/) { all, escape ->
+                    switch (escape[0]) {
+                        case 'u': return String.valueOf((char) Integer.parseInt(escape.substring(1), 16))
+                        case 'n': return '\n'
+                        case 't': return '\t'
+                        case 'r': return '\r'
+                        case 'b': return '\b'
+                        default: return escape
+                    }
+                }
+            }
+        }
+        def file = output.get().asFile
+        file.parentFile.mkdirs()
+        file.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(templates)), 'UTF-8')
+    }
+}
+
+sourceSets.main.resources.srcDir editorLangDir
+processResources.dependsOn generateEditorLang
+sourcesJar.dependsOn generateEditorLang
+
+test {
+    useJUnitPlatform()
+    // The stores read and write ./config; tests get a scratch folder instead of the project root.
+    workingDir = layout.buildDirectory.dir('test-run').get().asFile
+    doFirst {
+        delete workingDir
+        workingDir.mkdirs()
+    }
 }
 
 jar {
