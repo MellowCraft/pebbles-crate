@@ -157,10 +157,6 @@ class CrateEventHandler(
         val server = player.server
         val source = server.commandSource
             .withLevel(4)
-            .withWorld(player.serverWorld)
-            .withPosition(player.pos)
-            .withRotation(player.rotationClient)
-            .withEntity(player)
             .withSilent()
 
         for (command in prize.commands) {
